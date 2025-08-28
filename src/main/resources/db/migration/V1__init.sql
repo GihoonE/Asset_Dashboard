@@ -1,153 +1,136 @@
-use quadswap;
+-- Postgres 전용: 제목 유사검색용 나중에 추가
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
--- 1) 캠퍼스/건물/카테고리
-create table campuses (
-                          id bigserial primary key,
-                          name varchar(120) not null,
-                          country varchar(80),
-                          locale varchar(16),
-                          created_at timestamptz default now()
+-- 1) 카테고리 (트리 구조)
+CREATE TABLE categories (
+                            id BIGSERIAL PRIMARY KEY,
+                            parent_id BIGINT REFERENCES categories(id) ON DELETE SET NULL,
+                            name VARCHAR(80) NOT NULL
 );
 
-create table buildings (
-                           id bigserial primary key,
-                           campus_id bigint not null references campuses(id),
-                           code varchar(64),
-                           name varchar(120) not null
+-- 2) 사용자 / 권한 / 차단
+CREATE TABLE users (
+                       id BIGSERIAL PRIMARY KEY,
+                       email VARCHAR(255) UNIQUE NOT NULL,
+                       nickname VARCHAR(80) NOT NULL,
+                       grad_year INT,
+                       status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE/BANNED/DELETED
+                       created_at TIMESTAMPTZ DEFAULT now()
 );
 
-create table categories (
-                            id bigserial primary key,
-                            parent_id bigint references categories(id),
-                            name varchar(80) not null
+CREATE TABLE user_roles (
+                            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                            role VARCHAR(32) NOT NULL, -- ROLE_USER / ROLE_ADMIN / ROLE_MOD
+                            PRIMARY KEY (user_id, role)
 );
 
--- 2) 사용자/권한/차단
-create table users (
-                       id bigserial primary key,
-                       email varchar(255) unique not null,
-                       nickname varchar(80) not null,
-                       campus_id bigint references campuses(id),
-                       grad_year int,
-                       status varchar(20) not null default 'ACTIVE', -- ACTIVE/BANNED/DELETED
-                       created_at timestamptz default now()
+CREATE TABLE blocks (
+                        id BIGSERIAL PRIMARY KEY,
+                        blocker_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        blocked_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+--                         정지 사유 description column도 추가
+                        created_at TIMESTAMPTZ DEFAULT now(),
+                        UNIQUE (blocker_id, blocked_id)
 );
 
-create table user_roles (
-                            user_id bigint not null references users(id) on delete cascade,
-                            role varchar(32) not null, -- ROLE_USER / ROLE_ADMIN / ROLE_MOD
-                            primary key (user_id, role)
+-- 3) 게시 / 이미지 / 찜 / 조회
+CREATE TABLE listings (
+                          id BIGSERIAL PRIMARY KEY,
+                          seller_id BIGINT NOT NULL REFERENCES users(id),
+                          category_id BIGINT REFERENCES categories(id),
+                          title VARCHAR(140) NOT NULL,
+                          description TEXT,
+                          price_cents INT NOT NULL,
+                          currency CHAR(3) NOT NULL DEFAULT 'USD',
+                          condition_label VARCHAR(24),             -- NEW/GOOD/FAIR ...
+                          pickup_place TEXT,                       -- 자유형식 위치(캠퍼스/건물 제거)
+                          pickup_slots JSONB,                      -- 시간은 유저들끼리 조율하는거라 필요없을듯
+                          status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE/RESERVED/SOLD/HIDDEN
+                          created_at TIMESTAMPTZ DEFAULT now()
 );
 
-create table blocks (
-                        id bigserial primary key,
-                        blocker_id bigint not null references users(id) on delete cascade,
-                        blocked_id bigint not null references users(id) on delete cascade,
-                        created_at timestamptz default now(),
-                        unique (blocker_id, blocked_id)
+CREATE TABLE listing_images (
+                                id BIGSERIAL PRIMARY KEY,
+                                listing_id BIGINT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                                url TEXT NOT NULL,
+                                sort_order INT NOT NULL DEFAULT 0
 );
 
--- 3) 게시/이미지/찜/조회
-create table listings (
-                          id bigserial primary key,
-                          seller_id bigint not null references users(id),
-                          campus_id bigint not null references campuses(id),
-                          category_id bigint references categories(id),
-                          title varchar(140) not null,
-                          description text,
-                          price_cents int not null,
-                          currency char(3) not null default 'USD',
-                          condition_label varchar(24), -- NEW/GOOD/FAIR ...
-                          pickup_building_id bigint references buildings(id),
-                          pickup_slots jsonb,          -- ex: [{"day":"Fri","start":"19:00","end":"21:00"}]
-                          status varchar(16) not null default 'ACTIVE', -- ACTIVE/RESERVED/SOLD/HIDDEN
-                          created_at timestamptz default now()
+CREATE TABLE favorites (
+                           user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                           listing_id BIGINT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                           created_at TIMESTAMPTZ DEFAULT now(),
+                           PRIMARY KEY (user_id, listing_id)
 );
 
-create table listing_images (
-                                id bigserial primary key,
-                                listing_id bigint not null references listings(id) on delete cascade,
-                                url text not null,
-                                sort_order int not null default 0
+CREATE TABLE listing_views (
+                               id BIGSERIAL PRIMARY KEY,
+                               listing_id BIGINT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+                               viewer_id BIGINT REFERENCES users(id),
+                               created_at TIMESTAMPTZ DEFAULT now()
 );
 
-create table favorites (
-                           user_id bigint not null references users(id) on delete cascade,
-                           listing_id bigint not null references listings(id) on delete cascade,
-                           created_at timestamptz default now(),
-                           primary key (user_id, listing_id)
+-- 4) 채팅 / 메시지
+CREATE TABLE chats (
+                       id BIGSERIAL PRIMARY KEY,
+                       listing_id BIGINT NOT NULL REFERENCES listings(id),
+                       buyer_id BIGINT NOT NULL REFERENCES users(id),
+                       seller_id BIGINT NOT NULL REFERENCES users(id),
+                       created_at TIMESTAMPTZ DEFAULT now(),
+                       UNIQUE (listing_id, buyer_id, seller_id) -- 한 게시글 쌍당 1채팅방
 );
 
-create table listing_views (
-                               id bigserial primary key,
-                               listing_id bigint not null references listings(id) on delete cascade,
-                               viewer_id bigint references users(id),
-                               created_at timestamptz default now()
+CREATE TABLE messages (
+                          id BIGSERIAL PRIMARY KEY,
+                          chat_id BIGINT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+                          sender_id BIGINT NOT NULL REFERENCES users(id),
+                          body TEXT,
+                          images JSONB,
+                          created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 4) 채팅/메시지
-create table chats (
-                       id bigserial primary key,
-                       listing_id bigint not null references listings(id),
-                       buyer_id bigint not null references users(id),
-                       seller_id bigint not null references users(id),
-                       created_at timestamptz default now(),
-                       unique (listing_id, buyer_id, seller_id) -- 한 게시글 쌍당 1채팅방
+-- 5) 신고 / 모더레이션
+CREATE TABLE reports (
+                         id BIGSERIAL PRIMARY KEY,
+                         reporter_id BIGINT NOT NULL REFERENCES users(id),
+                         target_type VARCHAR(24) NOT NULL,  -- USER/LISTING/MESSAGE
+                         target_id BIGINT NOT NULL,
+                         reason VARCHAR(80),
+                         details TEXT,
+                         status VARCHAR(16) NOT NULL DEFAULT 'OPEN', -- OPEN/REVIEWING/RESOLVED/REJECTED
+                         created_at TIMESTAMPTZ DEFAULT now()
 );
 
-create table messages (
-                          id bigserial primary key,
-                          chat_id bigint not null references chats(id) on delete cascade,
-                          sender_id bigint not null references users(id),
-                          body text,
-                          images jsonb,
-                          created_at timestamptz default now()
+CREATE TABLE moderation_actions (
+                                    id BIGSERIAL PRIMARY KEY,
+                                    report_id BIGINT REFERENCES reports(id) ON DELETE SET NULL,
+                                    moderator_id BIGINT REFERENCES users(id),
+                                    action VARCHAR(24) NOT NULL, -- HIDE_LISTING/WARN/BAN_USER ...
+                                    notes TEXT,
+                                    created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 5) 신고/모더레이션
-create table reports (
-                         id bigserial primary key,
-                         reporter_id bigint not null references users(id),
-                         target_type varchar(24) not null, -- USER/LISTING/MESSAGE
-                         target_id bigint not null,
-                         reason varchar(80),
-                         details text,
-                         status varchar(16) not null default 'OPEN', -- OPEN/REVIEWING/RESOLVED/REJECTED
-                         created_at timestamptz default now()
+-- 6) 알림 / 이메일 검증
+CREATE TABLE notifications (
+                               id BIGSERIAL PRIMARY KEY,
+                               user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                               type VARCHAR(32) NOT NULL,  -- NEW_MESSAGE/RESERVATION/REPORT_STATUS ...
+                               payload JSONB,
+                               is_read BOOLEAN DEFAULT FALSE,
+                               created_at TIMESTAMPTZ DEFAULT now()
 );
 
-create table moderation_actions (
-                                    id bigserial primary key,
-                                    report_id bigint references reports(id),
-                                    moderator_id bigint references users(id),
-                                    action varchar(24) not null, -- HIDE_LISTING/WARN/ BAN_USER ...
-                                    notes text,
-                                    created_at timestamptz default now()
+CREATE TABLE email_verifications (
+                                     id BIGSERIAL PRIMARY KEY,
+                                     email VARCHAR(255) NOT NULL,
+                                     token VARCHAR(128) NOT NULL,
+                                     expires_at TIMESTAMPTZ NOT NULL,
+                                     consumed_at TIMESTAMPTZ
 );
 
--- 6) 알림/이메일 검증
-create table notifications (
-                               id bigserial primary key,
-                               user_id bigint not null references users(id) on delete cascade,
-                               type varchar(32) not null,   -- NEW_MESSAGE/RESERVATION/REPORT_STATUS ...
-                               payload jsonb,
-                               is_read boolean default false,
-                               created_at timestamptz default now()
-);
-
-create table email_verifications (
-                                     id bigserial primary key,
-                                     email varchar(255) not null,
-                                     token varchar(128) not null,
-                                     expires_at timestamptz not null,
-                                     consumed_at timestamptz
-);
-
--- 인덱스
-create index idx_listings_campus_status on listings(campus_id, status);
-create index idx_listings_title_trgm on listings using gin (title gin_trgm_ops);
-create index idx_listings_category on listings(category_id);
-create index idx_messages_chat_time on messages(chat_id, created_at desc);
-create index idx_reports_status on reports(status);
-
-이거 어디다가 입력해두냐
+-- 인덱스 (캠퍼스 관련 인덱스 제거)
+CREATE INDEX idx_listings_status ON listings(status);
+CREATE INDEX idx_listings_category ON listings(category_id);
+CREATE INDEX idx_listings_title_trgm ON listings USING gin (title gin_trgm_ops);
+CREATE INDEX idx_messages_chat_time ON messages(chat_id, created_at DESC);
+CREATE INDEX idx_reports_status ON reports(status);
