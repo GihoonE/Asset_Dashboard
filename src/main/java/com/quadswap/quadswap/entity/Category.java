@@ -2,10 +2,14 @@ package com.quadswap.quadswap.entity;
 
 import com.quadswap.quadswap.entity.base.BaseTimeEntity;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "categories")
-public class Category extends BaseTimeEntity {
+@Getter
+@Setter
+public class Category {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 

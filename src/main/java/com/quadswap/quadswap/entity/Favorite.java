@@ -1,9 +1,13 @@
 package com.quadswap.quadswap.entity;
 import com.quadswap.quadswap.entity.base.BaseTimeEntity;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "favorites")
+@Getter
+@Setter
 public class Favorite extends BaseTimeEntity {
     @EmbeddedId
     private FavoriteId id;

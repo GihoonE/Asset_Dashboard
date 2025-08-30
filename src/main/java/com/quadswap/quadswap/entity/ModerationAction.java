@@ -3,9 +3,13 @@ package com.quadswap.quadswap.entity;
 import com.quadswap.quadswap.entity.base.BaseTimeEntity;
 import com.quadswap.quadswap.entity.enums.ModerationActionType;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "moderation_actions")
+@Getter
+@Setter
 public class ModerationAction extends BaseTimeEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -20,7 +24,7 @@ public class ModerationAction extends BaseTimeEntity {
     @Column(nullable=false, length=24)
     private ModerationActionType action;
 
-    @Lob
+    @Column(name = "notes", columnDefinition = "text")
     private String notes;
 
     // getters/setters

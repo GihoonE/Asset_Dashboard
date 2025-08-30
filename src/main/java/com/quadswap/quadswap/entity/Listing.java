@@ -4,11 +4,16 @@ import com.quadswap.quadswap.entity.base.BaseTimeEntity;
 import com.quadswap.quadswap.entity.enums.ConditionLabel;
 import com.quadswap.quadswap.entity.enums.ListingStatus;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
 @Table(name = "listings")
+@Getter
+@Setter
 public class Listing extends BaseTimeEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -22,7 +27,7 @@ public class Listing extends BaseTimeEntity {
     @Column(nullable=false, length=140)
     private String title;
 
-    @Lob
+    @Column(name = "description", columnDefinition = "text")
     private String description;
 
     @Column(nullable=false)

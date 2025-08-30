@@ -4,10 +4,14 @@ import java.util.Set;
 
 import com.quadswap.quadswap.entity.base.BaseTimeEntity;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "blocks",
         uniqueConstraints = @UniqueConstraint(columnNames = {"blocker_id","blocked_id"}))
+@Getter
+@Setter
 public class Block extends BaseTimeEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

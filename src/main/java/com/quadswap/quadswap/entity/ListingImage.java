@@ -1,9 +1,13 @@
 package com.quadswap.quadswap.entity;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "listing_images")
+@Getter
+@Setter
 public class ListingImage {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

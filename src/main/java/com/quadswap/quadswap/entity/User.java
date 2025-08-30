@@ -4,10 +4,15 @@ import com.quadswap.quadswap.entity.base.BaseTimeEntity;
 import com.quadswap.quadswap.entity.enums.Role;
 import com.quadswap.quadswap.entity.enums.UserStatus;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
 import java.util.Set;
 
 @Entity
 @Table(name = "users")
+@Getter
+@Setter
 public class User extends BaseTimeEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
