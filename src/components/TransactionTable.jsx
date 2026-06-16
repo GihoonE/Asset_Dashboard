@@ -31,7 +31,14 @@ export default function TransactionTable({ transactions, filter, setFilter, sear
     const tagFor = (t) => {
       const grp = byTicker[t.ticker].slice().sort((a, b) => parse(a.date) - parse(b.date))
       if (t === grp[0] && t.side === 'BUY') return '첫 진입'
-      if (t === grp[grp.length - 1] && t.side === 'SELL') return '전량 매도'
+      // 마지막 거래가 SELL이고, 전체 누적 수량이 0이 될 때만 전량 매도
+      if (t.side === 'SELL' && t === grp[grp.length - 1]) {
+        const remaining = grp.reduce(
+          (s, tx) => (tx.side === 'BUY' ? s + parseFloat(tx.qty) : s - parseFloat(tx.qty)),
+          0
+        )
+        if (remaining <= 0) return '전량 매도'
+      }
       return null
     }
 
@@ -69,7 +76,10 @@ export default function TransactionTable({ transactions, filter, setFilter, sear
 
   const tagStyle = (tag) => ({
     display: 'inline-block',
-    padding: '3px 8px',
+    width: 62,
+    padding: '3px 0',
+    textAlign: 'center',
+    boxSizing: 'border-box',
     borderRadius: 5,
     fontSize: 11,
     fontWeight: 600,

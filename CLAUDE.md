@@ -11,8 +11,15 @@ Bloomberg/Finviz 스타일의 개인 주식 포트폴리오 트래커. 데스크
 ## 실행
 
 ```bash
-npm run dev    # 개발 서버 (localhost:5173)
-npm run build  # 프로덕션 빌드
+npm run dev      # 프론트 개발 서버 (localhost:5173)
+npm run server   # 백엔드 API 서버 (localhost:3001)
+npm run build    # 프로덕션 빌드
+```
+
+백엔드 첫 실행 전 가상환경 세팅:
+```bash
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
 ```
 
 ---
@@ -21,23 +28,30 @@ npm run build  # 프로덕션 빌드
 
 | 항목 | 내용 |
 |------|------|
-| 프레임워크 | React 18 + Vite 5 |
+| 프론트 | React 18 + Vite 5 |
+| 백엔드 | Python 3 + FastAPI + Uvicorn |
+| DB | SQLite3 (`server/stockport.db`) |
 | 스타일 | CSS 변수 (`src/index.css`) + 컴포넌트 인라인 스타일 |
 | 상태관리 | `useState` / `useMemo` (외부 라이브러리 없음) |
 | 폰트 | Inter (숫자/영문, Google Fonts CDN) + Pretendard (한글, CDN) |
 | 라우팅 | 없음 — 탭 전환으로 처리 |
-| 데이터 | `src/data.js` 하드코딩 (API 연동 예정) |
 
 ---
 
 ## 파일 구조
 
 ```
+server/
+  main.py                # FastAPI 앱 + 전체 API 라우트 (포트 3001)
+  db.py                  # SQLite 연결 + 스키마 초기화 + Depends 주입
+  ticker_sync.py         # KRX/NASDAQ/OTHER 파일 파서
+  stockport.db           # SQLite DB 파일 (gitignore)
+  ticker_info/           # 종목 파일 보관 폴더 (날짜별 하위 폴더)
 src/
   index.css              # CSS 변수(테마 토큰) + 글로벌 리셋
   main.jsx               # React 진입점
   App.jsx                # 루트 — 탭/테마/모달 상태 관리
-  data.js                # holdings, initialTransactions 샘플 데이터
+  data.js                # 하드코딩 샘플 데이터 (API 연동 전 임시)
   components/
     Header.jsx           # 상단 네비 (탭 + 다크/라이트 토글)
     SummaryCards.jsx     # 요약 카드 4개 (원화/달러 포지션, 총 평가)
@@ -83,6 +97,8 @@ design_prompt.md         # AI 디자인 도구용 영문 프롬프트
 - **숫자**: `fontVariantNumeric: 'tabular-nums'` — 금액/비율 컬럼 정렬용으로 이미 App 루트에 적용됨.
 - **색상**: 수익/손실 색상은 항상 `var(--up)` / `var(--down)` 사용.
 - **컴포넌트**: 파일당 하나의 default export, 작은 헬퍼는 같은 파일 하단에.
+- **주석**: 사용자가 작성한 주석은 공부 목적이므로 절대 삭제하지 않음.
+- **종목 표시**: 티커가 숫자로만 이루어진 경우(`/^\d+$/.test(ticker)`) 국장으로 판단 → `name` 표시. 영문 티커는 `ticker` 그대로 표시.
 
 ---
 

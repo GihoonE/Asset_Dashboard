@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { SleepingDog } from './SleepingDog'
+
+const SYNC_INTERVAL = 30
+const MANUAL_COOLDOWN = 5
 
 // 수익률(%) → 색상
 function heatColor(r) {
@@ -81,11 +85,36 @@ function treemap(items, X, Y, W, H) {
 
 const LEGEND = ['#8b0000', '#e84040', '#f08080', '#888888', '#90ee90', '#00c087', '#006400']
 
-export default function Heatmap({ holdings }) {
+export default memo(function Heatmap({ holdings, onSync, syncError, onAdd }) {
   const ref = useRef(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [hovered, setHovered] = useState(null)
   const [tip, setTip] = useState({ x: 0, y: 0 })
+  const [countdown, setCountdown] = useState(SYNC_INTERVAL)
+  const [cooldown, setCooldown] = useState(0)
+
+  // 1s tick: 자동 동기화 카운트다운 + 수동 쿨다운 동시 처리
+  useEffect(() => {
+    const tick = setInterval(() => {
+      setCooldown((c) => Math.max(0, c - 1))
+      setCountdown((prev) => {
+        const next = prev - 1
+        if (next <= 0) {
+          onSync()
+          return SYNC_INTERVAL
+        }
+        return next
+      })
+    }, 1000)
+    return () => clearInterval(tick)
+  }, [onSync])
+
+  const handleManualSync = () => {
+    if (cooldown > 0) return
+    onSync()
+    setCountdown(SYNC_INTERVAL)
+    setCooldown(MANUAL_COOLDOWN)
+  }
 
   useEffect(() => {
     const el = ref.current
@@ -123,10 +152,20 @@ export default function Heatmap({ holdings }) {
           padding: '2px 6px 10px',
         }}
       >
-        <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, letterSpacing: '0.02em' }}>
-          히트맵 · 평균단가 대비 수익률 (박스 크기 = 평가 비중)
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, letterSpacing: '0.02em' }}>
+            히트맵 · 평균단가 대비 수익률 (박스 크기 = 평가 비중)
+          </div>
+          {syncError && (
+            <div style={{ fontSize: 11, color: 'var(--down)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <svg width="11" height="11" viewBox="0 0 20 20" fill="currentColor">
+                <path d="M10 2a8 8 0 1 0 0 16A8 8 0 0 0 10 2zm0 4a1 1 0 0 1 1 1v4a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/>
+              </svg>
+              {syncError.msg}
+            </div>
+          )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8}}>
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>-5%</span>
           <div style={{ display: 'flex', borderRadius: 3, overflow: 'hidden' }}>
             {LEGEND.map((c) => (
@@ -134,10 +173,102 @@ export default function Heatmap({ holdings }) {
             ))}
           </div>
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>+5%</span>
+
+          <div style={{ width: 1, height: 12, background: 'var(--border)', margin: '0 4px' }} />
+
+          <span
+            style={{
+              fontSize: 11,
+              color: 'var(--muted)',
+              fontVariantNumeric: 'tabular-nums',
+              minWidth: 22,
+              textAlign: 'right',
+            }}
+          >
+            {countdown}s
+          </span>
+          <button
+            onClick={handleManualSync}
+            disabled={cooldown > 0}
+            title={cooldown > 0 ? `${cooldown}초 후 재시도` : '즉시 동기화'}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              cursor: cooldown > 0 ? 'not-allowed' : 'pointer',
+              padding: '2px 4px 4px 2px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--muted)',
+              lineHeight: 1,
+              overflow: 'visible',
+              opacity: cooldown > 0 ? 0.35 : 1,
+              minWidth: 17,
+              fontSize: 11,
+              fontVariantNumeric: 'tabular-nums',
+              transition: 'opacity .2s',
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 15,
+                height: 15,
+                fontSize: 11,
+                fontWeight: 700,
+                lineHeight: 1,
+              }}
+            >
+              {cooldown > 0 ? (
+                cooldown
+              ) : (
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="-2 -2 25 25"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M1 4v6h6" />
+                  <path d="M3.51 15a9 9 0 1 0 .49-4.98" />
+                </svg>
+              )}
+            </span>
+          </button>
         </div>
       </div>
 
       <div ref={ref} style={{ position: 'relative', flex: 1, minHeight: 0, borderRadius: 6, overflow: 'visible' }}>
+        {holdings.length === 0 ? (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <SleepingDog />
+            <div style={{ textAlign: 'center', marginTop: -8 }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', marginBottom: 4 }}>지금은 푹 쉬는 중</div>
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>보유 중인 종목이 없어요 · 첫 거래를 추가해보세요</div>
+            </div>
+            <button
+              onClick={onAdd}
+              style={{
+                background: 'var(--accent)',
+                border: 'none',
+                borderRadius: 8,
+                color: '#fff',
+                fontSize: 13,
+                fontWeight: 600,
+                padding: '8px 20px',
+                cursor: 'pointer',
+                letterSpacing: '0.01em',
+              }}
+            >
+              + 거래 추가
+            </button>
+          </div>
+        ) : null}
         {rects.map((r, i) => {
           const bg = heatColor(r.ret)
           const txt = cellText(bg)
@@ -187,7 +318,14 @@ export default function Heatmap({ holdings }) {
                 transition: 'transform .14s ease, box-shadow .14s ease, filter .14s ease, border-color .14s ease',
               }}
             >
-              <div style={{ fontWeight: 700, fontSize: tFs, lineHeight: 1.05 }}>{r.ticker}</div>
+              <div style={{ fontWeight: 700, fontSize: tFs, lineHeight: 1.05 }}>
+                {/* /Regex rule/ */}
+                {/* ^: 시작 */}
+                {/* \d: 숫자 */}
+                {/* +: 1회 이상 반복 */}
+                {/* $: 끝 */}
+                {/^\d+$/.test(r.ticker) ? r.name : r.ticker}
+              </div>
               {med && <div style={{ fontSize: sFs, opacity: 0.92 }}>{r.price}</div>}
               {med && (
                 <div style={{ fontSize: sFs, fontWeight: 600 }}>
@@ -207,7 +345,7 @@ export default function Heatmap({ holdings }) {
       {hovered && <Tooltip h={hovered} tip={tip} />}
     </div>
   )
-}
+})
 
 function Tooltip({ h, tip }) {
   let x = tip.x + 16

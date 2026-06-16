@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 const inputStyle = {
   width: '100%',
@@ -12,17 +12,86 @@ const inputStyle = {
 }
 const labelStyle = { fontSize: 12, color: 'var(--muted)', marginBottom: 7, display: 'block' }
 
-export default function AddTransactionModal({ onClose, onSave }) {
+export default function AddTransactionModal({ onClose, onSave, initialForm }) {
   const [form, setForm] = useState({
-    ticker: '',
-    currency: 'KRW',
-    side: 'BUY',
+    ticker: initialForm?.ticker ?? '',
+    name: initialForm?.name ?? '',
+    currency: initialForm?.currency ?? 'KRW',
+    side: initialForm?.side ?? 'BUY',
     date: '2025-06-15',
     qty: '',
     price: '',
     memo: '',
   })
+  const [suggestions, setSuggestions] = useState([])
+  const [showDrop, setShowDrop] = useState(false)
+  const [holdings, setHoldings] = useState([]) // SELL 시 보유 종목 캐시
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const dropRef = useRef(null)
+  const justSelected = useRef(false) // 항목 선택 직후 useEffect 재실행 방지
+
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
+
+  // SELL로 전환 시 보유 종목 fetch (한 번만)
+  useEffect(() => {
+    if (form.side !== 'SELL') return
+    fetch('/api/holdings')
+      .then((r) => r.json())
+      .then(setHoldings)
+      .catch(() => setHoldings([]))
+  }, [form.side])
+
+  // ticker 입력 시 자동완성
+  useEffect(() => {
+    if (justSelected.current) { justSelected.current = false; return }
+    const q = form.ticker.trim()
+    if (!q) { setSuggestions([]); setShowDrop(false); return }
+
+    if (form.side === 'SELL') {
+      // 보유 종목에서 로컬 필터링
+      const filtered = holdings.filter(
+        (h) => h.ticker.toUpperCase().startsWith(q.toUpperCase()) || h.name.includes(q)
+      )
+      setSuggestions(filtered.map((h) => ({ ticker: h.ticker, name: h.name, currency: h.currency, qty: h.qty })))
+      setShowDrop(filtered.length > 0)
+      return
+    }
+
+    // BUY — ticker_master 검색
+    const id = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/ticker-master/search?q=${encodeURIComponent(q)}`)
+        const data = await res.json()
+        setSuggestions(data)
+        setShowDrop(data.length > 0)
+      } catch {
+        setSuggestions([])
+      }
+    }, 150) // 150ms 디바운스
+
+    return () => clearTimeout(id)
+  }, [form.ticker, form.side, holdings])
+
+  // 드롭다운 외부 클릭 시 닫기
+  useEffect(() => {
+    const handler = (e) => {
+      if (dropRef.current && !dropRef.current.contains(e.target)) setShowDrop(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  const selectSuggestion = (item) => {
+    justSelected.current = true
+    set({
+      ticker: item.ticker,
+      name: item.name,
+      currency: item.currency,
+    })
+    setSuggestions([])
+    setShowDrop(false)
+  }
 
   const curBtn = (active) => ({
     padding: '6px 12px',
@@ -50,27 +119,42 @@ export default function AddTransactionModal({ onClose, onSave }) {
     }
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const qty = parseFloat(form.qty) || 0
     const price = parseFloat(form.price) || 0
-    const isK = form.currency === 'KRW'
-    const total = qty * price
-    const fmtP = isK
-      ? '₩' + Math.round(price).toLocaleString()
-      : '$' + price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    const fmtT = isK
-      ? '₩' + Math.round(total).toLocaleString()
-      : '$' + total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    onSave({
-      date: form.date.replace(/-/g, '.'),
-      ticker: form.ticker || '—',
-      name: isK ? '직접 입력' : 'Manual entry',
-      side: form.side,
-      qty: qty + '주',
-      price: fmtP,
-      total: fmtT,
-      memo: form.memo || '',
-    })
+    if (!form.ticker || qty <= 0 || price <= 0) {
+      setSaveError('티커, 수량, 단가를 모두 입력해주세요.')
+      return
+    }
+    setSaving(true)
+    setSaveError('')
+    try {
+      const res = await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: form.date,
+          ticker: form.ticker,
+          name: form.name || (form.currency === 'KRW' ? '직접 입력' : 'Manual entry'),
+          side: form.side,
+          qty,
+          price,
+          currency: form.currency,
+          total: qty * price,
+          memo: form.memo || '',
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json()
+        setSaveError(err.detail || '저장 실패')
+        return
+      }
+      onSave() // App에서 holdings + transactions 재로드
+    } catch {
+      setSaveError('네트워크 오류가 발생했습니다.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -100,15 +184,85 @@ export default function AddTransactionModal({ onClose, onSave }) {
       >
         <div style={{ fontSize: 19, fontWeight: 700, marginBottom: 22 }}>거래 추가</div>
 
+        {/* 종목 티커 + 자동완성 */}
         <div style={{ marginBottom: 16 }}>
           <label style={labelStyle}>종목 티커</label>
           <div style={{ display: 'flex', gap: 10 }}>
-            <input
-              value={form.ticker}
-              onChange={(e) => set({ ticker: e.target.value })}
-              placeholder="AAPL, 005930"
-              style={{ ...inputStyle, flex: 1 }}
-            />
+            {/* 검색 입력 + 드롭다운 */}
+            <div ref={dropRef} style={{ position: 'relative', flex: 1 }}>
+              <input
+                value={form.ticker}
+                onChange={(e) => set({ ticker: e.target.value.toUpperCase(), name: '' })}
+                onFocus={() => suggestions.length > 0 && setShowDrop(true)}
+                placeholder="AAPL, 005930"
+                style={inputStyle}
+                autoComplete="off"
+              />
+              {showDrop && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 4px)',
+                    left: 0,
+                    right: 0,
+                    background: 'var(--panel)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+                    zIndex: 10,
+                    maxHeight: 216, // 6개 × 36px
+                    overflowY: 'auto',
+                  }}
+                >
+                  {suggestions.map((item) => (
+                    <div
+                      key={item.ticker}
+                      onMouseDown={() => selectSuggestion(item)} // onMouseDown: blur보다 먼저 실행
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 12px',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--border)',
+                        gap: 8,
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel2)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{item.ticker}</span>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--muted)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {item.name}
+                        </span>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: 'var(--muted)',
+                          flexShrink: 0,
+                          border: '1px solid var(--border)',
+                          borderRadius: 4,
+                          padding: '1px 5px',
+                        }}
+                      >
+                        {item.qty != null ? `${item.qty}주 보유` : item.market}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* KRW / USD 토글 */}
             <div
               style={{
                 display: 'flex',
@@ -127,15 +281,22 @@ export default function AddTransactionModal({ onClose, onSave }) {
               </button>
             </div>
           </div>
+
+          {/* 선택된 종목명 표시 */}
+          {form.name && (
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6, paddingLeft: 2 }}>
+              {form.name}
+            </div>
+          )}
         </div>
 
         <div style={{ marginBottom: 16 }}>
           <label style={labelStyle}>구분</label>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button style={sideBtn('BUY')} onClick={() => set({ side: 'BUY' })}>
+            <button style={sideBtn('BUY')} onClick={() => set({ side: 'BUY', ticker: '', name: '' })}>
               BUY
             </button>
-            <button style={sideBtn('SELL')} onClick={() => set({ side: 'SELL' })}>
+            <button style={sideBtn('SELL')} onClick={() => set({ side: 'SELL', ticker: '', name: '' })}>
               SELL
             </button>
           </div>
@@ -193,6 +354,10 @@ export default function AddTransactionModal({ onClose, onSave }) {
           />
         </div>
 
+        {saveError && (
+          <div style={{ fontSize: 13, color: 'var(--down)', marginBottom: 12 }}>{saveError}</div>
+        )}
+
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <button
             onClick={onClose}
@@ -212,6 +377,7 @@ export default function AddTransactionModal({ onClose, onSave }) {
           </button>
           <button
             onClick={handleSave}
+            disabled={saving}
             style={{
               background: 'var(--accent)',
               border: 'none',
@@ -220,11 +386,12 @@ export default function AddTransactionModal({ onClose, onSave }) {
               padding: '10px 22px',
               fontSize: 14,
               fontWeight: 600,
-              cursor: 'pointer',
+              cursor: saving ? 'not-allowed' : 'pointer',
+              opacity: saving ? 0.6 : 1,
               whiteSpace: 'nowrap',
             }}
           >
-            저장
+            {saving ? '저장 중...' : '저장'}
           </button>
         </div>
       </div>

@@ -1,4 +1,6 @@
-export default function Header({ tab, dark, onTab, onToggleTheme }) {
+import { memo } from 'react'
+
+export default memo(function Header({ tab, dark, onTab, onToggleTheme }) {
   const tabStyle = (active) => ({
     padding: '7px 14px',
     borderRadius: 7,
@@ -32,6 +34,9 @@ export default function Header({ tab, dark, onTab, onToggleTheme }) {
       <div style={{ display: 'flex', gap: 6, flex: 1, justifyContent: 'center' }}>
         <button style={tabStyle(tab === 'portfolio')} onClick={() => onTab('portfolio')}>
           포트폴리오
+        </button>
+        <button style={tabStyle(tab === 'holdings')} onClick={() => onTab('holdings')}>
+          보유 종목
         </button>
         <button style={tabStyle(tab === 'history')} onClick={() => onTab('history')}>
           거래내역
@@ -69,4 +74,4 @@ export default function Header({ tab, dark, onTab, onToggleTheme }) {
       </div>
     </div>
   )
-}
+})

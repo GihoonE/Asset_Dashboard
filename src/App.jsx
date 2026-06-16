@@ -1,10 +1,36 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import Header from './components/Header'
 import SummaryCards from './components/SummaryCards'
 import Heatmap from './components/Heatmap'
+import HoldingsTable from './components/HoldingsTable'
 import TransactionTable from './components/TransactionTable'
 import AddTransactionModal from './components/AddTransactionModal'
-import { holdings, initialTransactions } from './data'
+
+function formatHolding(h) {
+  const isKRW = h.currency === 'KRW'
+  const price = isKRW
+    ? `₩${Math.round(h.current_price).toLocaleString('ko-KR')}`
+    : `$${h.current_price.toFixed(2)}`
+  const avg = isKRW
+    ? `₩${Math.round(h.avg_price).toLocaleString('ko-KR')}`
+    : `$${h.avg_price.toFixed(2)}`
+  const valRaw = h.qty * h.current_price
+  const valLabel = isKRW
+    ? `₩${Math.round(valRaw).toLocaleString('ko-KR')}`
+    : `$${valRaw.toFixed(2)}`
+  return { ...h, price, avg, qty: `${h.qty}주`, valLabel }
+}
+
+function formatTransaction(tx) {
+  const isKRW = tx.currency === 'KRW'
+  const price = isKRW
+    ? `₩${Math.round(tx.price).toLocaleString('ko-KR')}`
+    : `$${tx.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const total = isKRW
+    ? `₩${Math.round(tx.total).toLocaleString('ko-KR')}`
+    : `$${tx.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return { ...tx, date: tx.date.replace(/-/g, '.'), qty: `${tx.qty}주`, price, total }
+}
 
 export default function App() {
   const [dark, setDark] = useState(true)
@@ -12,14 +38,82 @@ export default function App() {
   const [filter, setFilter] = useState('전체')
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
-  const [memo, setMemo] = useState(null)
-  const [transactions, setTransactions] = useState(initialTransactions)
+  const [modalInitial, setModalInitial] = useState(null)
+  const [memoText, setMemoText] = useState(null)
+  const [rawHoldings, setRawHoldings] = useState([])
+  const [usdKrw, setUsdKrw] = useState(1334)
+  const [transactions, setTransactions] = useState([])
+  const [syncError, setSyncError] = useState(null)
 
-  const addTransaction = (tx) => {
-    setTransactions((prev) => [tx, ...prev])
-    setFilter('전체')
+  // Heatmap용 포맷 변환 — rawHoldings 바뀔 때만 재계산
+  const holdings = useMemo(() => rawHoldings.map(formatHolding), [rawHoldings])
+
+  const syncNow = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sync', { method: 'POST' })
+      if (res.ok) {
+        const data = await res.json()
+        if (data.holdings) setRawHoldings(data.holdings)
+        if (data.rate) setUsdKrw(data.rate)
+        setSyncError(null)
+        return
+      }
+      const err = await res.json().catch(() => ({}))
+      const detail = err.detail || ''
+      if (res.status === 401) setSyncError({ code: 401, msg: 'API 키 인증 실패 — 재발급 필요' })
+      else if (res.status === 429) setSyncError({ code: 429, msg: '요청 한도 초과 — 잠시 후 자동 재시도' })
+      else if (res.status === 503) setSyncError({ code: 503, msg: '인터넷 연결을 확인해주세요' })
+      else if (res.status === 502) setSyncError({ code: 502, msg: 'Toss 서버 오류 — 잠시 후 재시도' })
+      else setSyncError({ code: res.status, msg: detail || `서버 오류 (${res.status})` })
+    } catch {
+      setSyncError({ code: 0, msg: '백엔드 서버에 연결할 수 없습니다' })
+    }
+  }, [])
+
+  const openModal = useCallback((preset = null) => {
+    setModalInitial(preset)
+    setModalOpen(true)
+  }, [])
+
+  const closeModal = useCallback(() => {
     setModalOpen(false)
-  }
+    setModalInitial(null)
+  }, [])
+
+  const toggleTheme = useCallback(() => setDark((d) => !d), [])
+
+  // 초기 로드
+  useEffect(() => {
+    fetch('/api/holdings')
+      .then((r) => r.json())
+      .then(setRawHoldings)
+      .catch(console.error)
+
+    fetch('/api/settings/usd_krw_rate')
+      .then((r) => r.json())
+      .then((d) => { if (d.value) setUsdKrw(parseFloat(d.value)) })
+      .catch(console.error)
+
+    fetch('/api/transactions')
+      .then((r) => r.json())
+      .then((data) => setTransactions(data.map(formatTransaction)))
+      .catch(console.error)
+  }, [])
+
+  // 거래 추가 후 holdings + transactions 재로드
+  const afterTransaction = useCallback(() => {
+    Promise.all([
+      fetch('/api/holdings').then((r) => r.json()),
+      fetch('/api/transactions').then((r) => r.json()),
+    ])
+      .then(([h, t]) => {
+        setRawHoldings(h)
+        setTransactions(t.map(formatTransaction))
+      })
+      .catch(console.error)
+    setFilter('전체')
+    closeModal()
+  }, [closeModal])
 
   return (
     <div
@@ -36,7 +130,7 @@ export default function App() {
         fontVariantNumeric: 'tabular-nums',
       }}
     >
-      <Header tab={tab} dark={dark} onTab={setTab} onToggleTheme={() => setDark((d) => !d)} />
+      <Header tab={tab} dark={dark} onTab={setTab} onToggleTheme={toggleTheme} />
 
       {tab === 'portfolio' && (
         <div
@@ -49,9 +143,13 @@ export default function App() {
             gap: 16,
           }}
         >
-          <SummaryCards />
-          <Heatmap holdings={holdings} />
+          <SummaryCards holdings={rawHoldings} usdKrw={usdKrw} />
+          <Heatmap holdings={holdings} onSync={syncNow} syncError={syncError} onAdd={openModal} />
         </div>
+      )}
+
+      {tab === 'holdings' && (
+        <HoldingsTable holdings={rawHoldings} onAdd={openModal} />
       )}
 
       {tab === 'history' && (
@@ -61,14 +159,14 @@ export default function App() {
           setFilter={setFilter}
           search={search}
           setSearch={setSearch}
-          onAdd={() => setModalOpen(true)}
-          onOpenMemo={setMemo}
+          onAdd={openModal}
+          onOpenMemo={setMemoText}
         />
       )}
 
-      {modalOpen && <AddTransactionModal onClose={() => setModalOpen(false)} onSave={addTransaction} />}
+      {modalOpen && <AddTransactionModal onClose={closeModal} onSave={afterTransaction} initialForm={modalInitial} />}
 
-      {memo != null && <MemoModal text={memo} onClose={() => setMemo(null)} />}
+      {memoText != null && <MemoModal text={memoText} onClose={() => setMemoText(null)} />}
     </div>
   )
 }

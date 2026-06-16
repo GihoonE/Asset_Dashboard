@@ -58,3 +58,9 @@ select {
 .app ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* 자는 강아지 빈 상태 애니메이션 */
+@keyframes sp-breathe{0%,100%{transform:translateY(0) scale(1);}50%{transform:translateY(-5px) scale(1.022);}}
+@keyframes sp-tail{0%,100%{transform:rotate(0deg);}55%{transform:rotate(6.5deg);}}
+@keyframes sp-zzz{0%{opacity:0;transform:translateY(4px) scale(.7);}25%{opacity:1;}100%{opacity:0;transform:translateY(-42px) scale(1.25);}}
+@keyframes sp-shadow{0%,100%{transform:scaleX(1);opacity:.45;}50%{transform:scaleX(.82);opacity:.28;}}
