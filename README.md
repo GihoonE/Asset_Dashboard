@@ -1,12 +1,14 @@
-# StockPort
+# 우상향
 
 Bloomberg/Finviz 스타일의 개인 주식 포트폴리오 트래커. 국내주(KRX)와 미국주(NASDAQ) 통합 관리, 다크 모드 기본.
 
 ---
+![Overview](src/assets/woosanghyang-overview.png)
+
 
 ## 왜 만들었나
 
-증권사 앱은 단일 계좌만 보여주고, 스프레드시트는 현재가를 수동으로 넣어야 한다. 국내/미국 주식을 한 화면에서 원화 기준으로 통합 집계하고, 히트맵으로 비중을 직관적으로 파악하고 싶어서 직접 만들었다.
+증권사 앱은 단일 계좌만 정확히 보여주고, 타 증권사의 경우 2 영업일의 딜레이가 발생한다. 또한 특정 어플리케이션의 경우 수익률과 평단가 계산이 정확하지 않는다. 반면 스프레드시트는 현재가를 수동으로 넣어야 한고 실시간 연동이 어렵다는 단점이 있다. 국내/미국 주식을 한 화면에서 보는 동시에 실시간 환율을 반영하여 원화 기준으로 통합하고, 내가 굴리는 모든 증권사의 자산을 한 눈에 히트맵과 통계를 통해 비중을 직관적으로 파악하고 싶어서 직접 만들었다.
 
 - 외부 SaaS 없이 로컬에서 완전히 자기 자신의 데이터를 소유
 - Toss Open API로 국내/미국 현재가 + 환율 자동 갱신
@@ -28,12 +30,6 @@ Bloomberg/Finviz 스타일의 개인 주식 포트폴리오 트래커. 국내주
 
 ---
 
-## 스크린샷
-
-> 이곳에 스크린샷을 추가하세요.
-
----
-
 ## 스택
 
 | 항목 | 내용 |
@@ -43,32 +39,6 @@ Bloomberg/Finviz 스타일의 개인 주식 포트폴리오 트래커. 국내주
 | DB | SQLite3 (`server/stockport.db`) |
 | 시세/환율 | [Toss Open API](https://openapi.tossinvest.com) |
 | 스타일 | CSS 변수 + 인라인 스타일 (외부 UI 라이브러리 없음) |
-
----
-
-## 파일 구조
-
-```
-server/
-  main.py                # FastAPI 앱 + 전체 API 라우트 (포트 3001)
-  db.py                  # SQLite 연결 + 스키마 초기화
-  toss_client.py         # Toss Open API 클라이언트 (시세 + 환율)
-  ticker_sync.py         # KRX/NASDAQ/OTHER 종목 파일 파서
-  ticker_info/           # 종목 파일 보관 폴더 (날짜별 하위 폴더)
-  stockport.db           # SQLite DB 파일 (gitignore)
-
-src/
-  index.css              # CSS 변수 (테마 토큰) + 글로벌 리셋
-  main.jsx               # React 진입점
-  App.jsx                # 탭/테마/모달 상태 관리 + 레이아웃
-  components/
-    Header.jsx           # 상단 네비 — 탭 + 현재가 동기화 버튼 + 테마 토글
-    SummaryCards.jsx     # 요약 카드 4개 (원화/달러 포지션, 총 평가, 환율)
-    Heatmap.jsx          # Squarified Treemap + 호버 툴팁
-    HoldingsTable.jsx    # 보유 종목 테이블
-    TransactionTable.jsx # 거래내역 필터 바 + 검색 + 테이블
-    AddTransactionModal.jsx  # 거래 추가 모달
-```
 
 ---
 
@@ -99,20 +69,15 @@ SECRETE_KEY=your_toss_client_secret
 
 > Toss Open API 키는 [토스증권 개발자 포털](https://openapi.tossinvest.com)에서 발급받을 수 있습니다.
 
-### 4. 프론트 의존성 설치
+### 4. 의존성 설치
 
 ```bash
 npm install
-```
-
-### 5. Python 가상환경 세팅
-
-```bash
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 ```
 
-### 6. 서버 실행
+### 5. 서버 실행
 
 터미널 두 개를 열고 각각 실행합니다.
 
@@ -190,4 +155,4 @@ CREATE TABLE settings (
 
 ## 라이선스
 
-MIT
+[MIT](LICENSE)
