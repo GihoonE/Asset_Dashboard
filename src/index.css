@@ -59,6 +59,11 @@ select {
   background: transparent;
 }
 
+/* number input 기본 스피너 제거 (커스텀 +/- 버튼 사용) */
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; }
+
 /* 자는 강아지 빈 상태 애니메이션 */
 @keyframes sp-breathe{0%,100%{transform:translateY(0) scale(1);}50%{transform:translateY(-5px) scale(1.022);}}
 @keyframes sp-tail{0%,100%{transform:rotate(0deg);}55%{transform:rotate(6.5deg);}}

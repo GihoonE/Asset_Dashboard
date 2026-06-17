@@ -12,26 +12,38 @@ const inputStyle = {
 }
 const labelStyle = { fontSize: 12, color: 'var(--muted)', marginBottom: 7, display: 'block' }
 
-export default function AddTransactionModal({ onClose, onSave, initialForm }) {
+export default function AddTransactionModal({ onClose, onSave, initialForm, transactionId, initialData }) {
+  const isEditMode = !!transactionId
   const [form, setForm] = useState({
-    ticker: initialForm?.ticker ?? '',
-    name: initialForm?.name ?? '',
-    currency: initialForm?.currency ?? 'KRW',
-    side: initialForm?.side ?? 'BUY',
-    date: '2025-06-15',
-    qty: '',
-    price: '',
-    memo: '',
+    ticker: initialData?.ticker ?? initialForm?.ticker ?? '',
+    name: initialData?.name ?? initialForm?.name ?? '',
+    currency: initialData?.currency ?? initialForm?.currency ?? 'KRW',
+    side: initialData?.side ?? initialForm?.side ?? 'BUY',
+    date: initialData?.date ?? new Date().toISOString().slice(0, 10),
+    qty: initialData?.qty?.toString() ?? '',
+    price: initialData?.price?.toString() ?? '',
+    memo: initialData?.memo ?? '',
+    account_id: initialData?.account_id?.toString() ?? '',
   })
   const [suggestions, setSuggestions] = useState([])
   const [showDrop, setShowDrop] = useState(false)
   const [holdings, setHoldings] = useState([]) // SELL 시 보유 종목 캐시
+  const [accounts, setAccounts] = useState([]) // 계좌 목록
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [qtyWarning, setQtyWarning] = useState(false)
   const dropRef = useRef(null)
   const justSelected = useRef(false) // 항목 선택 직후 useEffect 재실행 방지
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
+
+  // 계좌 목록 fetch (최초 1회)
+  useEffect(() => {
+    fetch('/api/accounts')
+      .then((r) => r.json())
+      .then(setAccounts)
+      .catch(() => setAccounts([]))
+  }, [])
 
   // SELL로 전환 시 보유 종목 fetch (한 번만)
   useEffect(() => {
@@ -82,8 +94,25 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  // SELL 모드에서 선택된 종목의 보유 수량 (수정 모드에서는 백엔드가 검증)
+  const maxQty = !isEditMode && form.side === 'SELL'
+    ? (holdings.find((h) => h.ticker === form.ticker)?.qty ?? null)
+    : null
+
+  const handleQtyChange = (val) => {
+    const num = parseFloat(val)
+    if (form.side === 'SELL' && maxQty !== null && !isNaN(num) && num > maxQty) {
+      setQtyWarning(true)
+      set({ qty: String(maxQty) })
+    } else {
+      setQtyWarning(false)
+      set({ qty: val })
+    }
+  }
+
   const selectSuggestion = (item) => {
     justSelected.current = true
+    setQtyWarning(false)
     set({
       ticker: item.ticker,
       name: item.name,
@@ -129,8 +158,9 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
     setSaving(true)
     setSaveError('')
     try {
-      const res = await fetch('/api/transactions', {
-        method: 'POST',
+      const url = isEditMode ? `/api/transactions/${transactionId}` : '/api/transactions'
+      const res = await fetch(url, {
+        method: isEditMode ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           date: form.date,
@@ -142,6 +172,7 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
           currency: form.currency,
           total: qty * price,
           memo: form.memo || '',
+          account_id: form.account_id ? parseInt(form.account_id) : null,
         }),
       })
       if (!res.ok) {
@@ -182,7 +213,7 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
           boxShadow: '0 24px 70px rgba(0,0,0,0.55)',
         }}
       >
-        <div style={{ fontSize: 19, fontWeight: 700, marginBottom: 22 }}>거래 추가</div>
+        <div style={{ fontSize: 19, fontWeight: 700, marginBottom: 22 }}>{isEditMode ? '거래 수정' : '거래 추가'}</div>
 
         {/* 종목 티커 + 자동완성 */}
         <div style={{ marginBottom: 16 }}>
@@ -293,10 +324,10 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
         <div style={{ marginBottom: 16 }}>
           <label style={labelStyle}>구분</label>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button style={sideBtn('BUY')} onClick={() => set({ side: 'BUY', ticker: '', name: '' })}>
+            <button style={sideBtn('BUY')} onClick={() => { set({ side: 'BUY', ...(isEditMode ? {} : { ticker: '', name: '' }) }); setQtyWarning(false) }}>
               BUY
             </button>
-            <button style={sideBtn('SELL')} onClick={() => set({ side: 'SELL', ticker: '', name: '' })}>
+            <button style={sideBtn('SELL')} onClick={() => { set({ side: 'SELL', ...(isEditMode ? {} : { ticker: '', name: '' }) }); setQtyWarning(false) }}>
               SELL
             </button>
           </div>
@@ -309,13 +340,51 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
           </div>
           <div style={{ flex: 1 }}>
             <label style={labelStyle}>수량</label>
-            <input
-              type="number"
-              value={form.qty}
-              onChange={(e) => set({ qty: e.target.value })}
-              placeholder="0"
-              style={inputStyle}
-            />
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              background: 'var(--bg)',
+              border: `1px solid ${qtyWarning ? 'var(--down)' : 'var(--border)'}`,
+              borderRadius: 8,
+              overflow: 'hidden',
+            }}>
+              <button
+                type="button"
+                onClick={() => handleQtyChange(String(Math.max(0, (parseFloat(form.qty) || 0) - 1)))}
+                style={{
+                  width: 36, flexShrink: 0, background: 'transparent',
+                  border: 'none', borderRight: '1px solid var(--border)',
+                  color: 'var(--muted)', fontSize: 18, cursor: 'pointer',
+                  padding: '10px 0', lineHeight: 1,
+                }}
+              >−</button>
+              <input
+                type="number"
+                value={form.qty}
+                onChange={(e) => handleQtyChange(e.target.value)}
+                placeholder="0"
+                style={{
+                  flex: 1, background: 'transparent', border: 'none',
+                  padding: '10px 8px', color: 'var(--text)', fontSize: 14,
+                  outline: 'none', textAlign: 'center',
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => handleQtyChange(String((parseFloat(form.qty) || 0) + 1))}
+                style={{
+                  width: 36, flexShrink: 0, background: 'transparent',
+                  border: 'none', borderLeft: '1px solid var(--border)',
+                  color: 'var(--muted)', fontSize: 18, cursor: 'pointer',
+                  padding: '10px 0', lineHeight: 1,
+                }}
+              >+</button>
+            </div>
+            {qtyWarning && (
+              <div style={{ fontSize: 12, color: 'var(--down)', marginTop: 5 }}>
+                보유 수량 이상을 판매할 수 없어요. ({maxQty}주로 조정됨)
+              </div>
+            )}
           </div>
         </div>
 
@@ -343,6 +412,22 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
             />
           </div>
         </div>
+
+        {accounts.length > 0 && (
+          <div style={{ marginBottom: 16 }}>
+            <label style={labelStyle}>계좌 (선택)</label>
+            <select
+              value={form.account_id}
+              onChange={(e) => set({ account_id: e.target.value })}
+              style={{ ...inputStyle, cursor: 'pointer' }}
+            >
+              <option value="">계좌 선택 안함</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>{acc.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div style={{ marginBottom: 22 }}>
           <label style={labelStyle}>메모 (거래일지)</label>
@@ -391,7 +476,7 @@ export default function AddTransactionModal({ onClose, onSave, initialForm }) {
               whiteSpace: 'nowrap',
             }}
           >
-            {saving ? '저장 중...' : '저장'}
+            {saving ? '저장 중...' : isEditMode ? '수정 저장' : '저장'}
           </button>
         </div>
       </div>

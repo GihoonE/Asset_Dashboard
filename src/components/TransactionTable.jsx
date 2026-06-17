@@ -16,7 +16,7 @@ const TH = {
 }
 const TD = { fontSize: 14, padding: '13px 10px' }
 
-export default function TransactionTable({ transactions, filter, setFilter, search, setSearch, onAdd, onOpenMemo }) {
+export default function TransactionTable({ transactions, filter, setFilter, search, setSearch, onAdd, onOpenMemo, onEdit }) {
   const rows = useMemo(() => {
     const all = transactions
     const maxTs = all.length ? Math.max(...all.map((t) => parse(t.date))) : 0
@@ -29,7 +29,7 @@ export default function TransactionTable({ transactions, filter, setFilter, sear
       ;(byTicker[t.ticker] = byTicker[t.ticker] || []).push(t)
     })
     const tagFor = (t) => {
-      const grp = byTicker[t.ticker].slice().sort((a, b) => parse(a.date) - parse(b.date))
+      const grp = byTicker[t.ticker].slice().sort((a, b) => parse(a.date) - parse(b.date) || a.id - b.id)
       if (t === grp[0] && t.side === 'BUY') return '첫 진입'
       // 마지막 거래가 SELL이고, 전체 누적 수량이 0이 될 때만 전량 매도
       if (t.side === 'SELL' && t === grp[grp.length - 1]) {
@@ -173,6 +173,7 @@ export default function TransactionTable({ transactions, filter, setFilter, sear
             <col style={{ width: 116 }} />
             <col style={{ width: 128 }} />
             <col />
+            <col style={{ width: 52 }} />
           </colgroup>
           <thead>
             <tr style={{ position: 'sticky', top: 0, background: 'var(--bg)' }}>
@@ -183,6 +184,7 @@ export default function TransactionTable({ transactions, filter, setFilter, sear
               <th style={{ ...TH, textAlign: 'right' }}>단가</th>
               <th style={{ ...TH, textAlign: 'right' }}>총액</th>
               <th style={TH}>메모 (거래일지)</th>
+              <th style={TH} />
             </tr>
           </thead>
           <tbody>
@@ -217,6 +219,24 @@ export default function TransactionTable({ transactions, filter, setFilter, sear
                   }}
                 >
                   {r.memo}
+                </td>
+                <td style={{ ...TD, padding: '13px 6px' }}>
+                  <button
+                    onClick={() => onEdit(r.id)}
+                    style={{
+                      background: 'transparent',
+                      border: '1px solid var(--border)',
+                      color: 'var(--muted)',
+                      borderRadius: 5,
+                      padding: '3px 7px',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    수정
+                  </button>
                 </td>
               </tr>
             ))}

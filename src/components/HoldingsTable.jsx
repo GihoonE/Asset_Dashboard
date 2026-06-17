@@ -91,7 +91,8 @@ export default memo(function HoldingsTable({ holdings, onAdd }) {
 
 function HoldingRow({ r, onAdd }) {
   const up = r.ret >= 0
-  const isNum = /^\d+$/.test(r.ticker)
+  // KRX ETF는 0131V0 같이 숫자 외 문자 포함 가능 → currency로 판별
+  const isNum = r.currency === 'KRW'
 
   return (
     <div

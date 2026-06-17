@@ -1,5 +1,6 @@
 import os
 import time
+import threading
 import httpx
 from pathlib import Path
 from dotenv import load_dotenv
@@ -15,29 +16,42 @@ _CLIENT_SECRET = os.getenv("SECRETE_KEY")  # client_secret (오타 유지)
 # 인메모리 토큰 캐시 — 프로세스 재시작 전까지 유지
 _token: str | None = None
 _token_expires_at: float = 0
+_token_lock = threading.Lock()  # 병렬 호출 시 중복 발급 방지
 
 
 def _get_token() -> str:
     global _token, _token_expires_at
 
-    # 만료 60초 전에 재발급
+    # 빠른 경로: 락 없이 유효성 체크
     if _token and time.time() < _token_expires_at - 60:
         return _token
 
-    resp = httpx.post(
-        f"{BASE_URL}/oauth2/token",
-        data={
-            "grant_type":    "client_credentials",
-            "client_id":     _CLIENT_ID,
-            "client_secret": _CLIENT_SECRET,
-        },
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-    )
-    resp.raise_for_status()
-    body = resp.json()
-    _token = body["access_token"]
-    _token_expires_at = time.time() + body["expires_in"]
-    return _token
+    # 만료됐거나 없으면 락 잡고 재발급 (double-checked locking)
+    with _token_lock:
+        if _token and time.time() < _token_expires_at - 60:
+            return _token  # 다른 스레드가 이미 재발급함
+
+        resp = httpx.post(
+            f"{BASE_URL}/oauth2/token",
+            data={
+                "grant_type":    "client_credentials",
+                "client_id":     _CLIENT_ID,
+                "client_secret": _CLIENT_SECRET,
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        _token = body["access_token"]
+        _token_expires_at = time.time() + body["expires_in"]
+        return _token
+
+
+def _invalidate_token():
+    """토큰 캐시 무효화 — 다음 호출 시 재발급 유도"""
+    global _token, _token_expires_at
+    _token = None
+    _token_expires_at = 0
 
 
 def get_prices(symbols: list[str]) -> dict[str, float]:
@@ -51,6 +65,10 @@ def get_prices(symbols: list[str]) -> dict[str, float]:
         params={"symbols": ",".join(symbols)},
         headers={"Authorization": f"Bearer {token}"},
     )
+    if resp.status_code == 401:
+        # 서버 내부에서 토큰이 만료된 경우 — 캐시 무효화 후 재발급 유도
+        _invalidate_token()
+        raise httpx.HTTPStatusError("token_expired", request=resp.request, response=resp)
     resp.raise_for_status()
 
     return {
@@ -67,5 +85,8 @@ def get_exchange_rate() -> float:
         params={"baseCurrency": "USD", "quoteCurrency": "KRW"},
         headers={"Authorization": f"Bearer {token}"},
     )
+    if resp.status_code == 401:
+        _invalidate_token()
+        raise httpx.HTTPStatusError("token_expired", request=resp.request, response=resp)
     resp.raise_for_status()
     return float(resp.json()["result"]["rate"])

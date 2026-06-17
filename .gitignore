@@ -23,3 +23,5 @@ dist/
 
 # os
 .DS_Store
+CLAUDE.md
+dev/

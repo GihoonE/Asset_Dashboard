@@ -68,6 +68,61 @@ def init_db() -> None:
             )
         """)
 
+        # 증권 계좌
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS accounts (
+                id   INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE
+            )
+        """)
+
+        # 계좌 입출금 내역
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS account_flows (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES accounts(id),
+                type       TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAW')),
+                amount     REAL NOT NULL,
+                currency   TEXT NOT NULL CHECK(currency IN ('KRW', 'USD')),
+                date       TEXT NOT NULL,
+                memo       TEXT NOT NULL DEFAULT ''
+            )
+        """)
+
+        # 계좌 내 환전 내역
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS account_exchanges (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id    INTEGER NOT NULL REFERENCES accounts(id),
+                from_amount   REAL NOT NULL,
+                from_currency TEXT NOT NULL CHECK(from_currency IN ('KRW', 'USD')),
+                to_amount     REAL NOT NULL,
+                to_currency   TEXT NOT NULL CHECK(to_currency IN ('KRW', 'USD')),
+                rate          REAL NOT NULL,
+                date          TEXT NOT NULL,
+                memo          TEXT NOT NULL DEFAULT ''
+            )
+        """)
+
+        # 기존 transactions에 account_id 컬럼 추가 (기존 DB 호환)
+        try:
+            conn.execute("ALTER TABLE transactions ADD COLUMN account_id INTEGER REFERENCES accounts(id)")
+        except Exception:
+            pass  # 이미 존재하는 경우 무시
+
+        # created_at 추가 — 같은 날짜의 flow/exchange 간 실제 입력 순서 보존
+        for alter_sql in [
+            "ALTER TABLE account_flows ADD COLUMN created_at TEXT",
+            "ALTER TABLE account_exchanges ADD COLUMN created_at TEXT",
+        ]:
+            try:
+                conn.execute(alter_sql)
+            except Exception:
+                pass  # 이미 존재하는 경우 무시
+        # 기존 행 백필: exchange는 flow보다 1초 늦은 것으로 처리 (같은 날짜 충돌 방지)
+        conn.execute("UPDATE account_flows SET created_at = date || ' 00:00:00' WHERE created_at IS NULL")
+        conn.execute("UPDATE account_exchanges SET created_at = date || ' 00:00:01' WHERE created_at IS NULL")
+
         # 기본 환율
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('usd_krw_rate', '1334')")
 

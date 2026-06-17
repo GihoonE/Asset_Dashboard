@@ -61,7 +61,6 @@ src/
   index.css              # CSS 변수 (테마 토큰) + 글로벌 리셋
   main.jsx               # React 진입점
   App.jsx                # 탭/테마/모달 상태 관리 + 레이아웃
-  data.js                # 하드코딩 샘플 데이터 (API 연동 전 임시)
   components/
     Header.jsx           # 상단 네비 — 탭 + 현재가 동기화 버튼 + 테마 토글
     SummaryCards.jsx     # 요약 카드 4개 (원화/달러 포지션, 총 평가, 환율)

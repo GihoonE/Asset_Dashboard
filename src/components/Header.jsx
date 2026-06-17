@@ -28,7 +28,7 @@ export default memo(function Header({ tab, dark, onTab, onToggleTheme }) {
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 9, flex: 1 }}>
         <div style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--accent)' }} />
-        <span style={{ fontWeight: 700, fontSize: 16, letterSpacing: '-0.02em' }}>StockPort</span>
+        <span style={{ fontWeight: 700, fontSize: 16, letterSpacing: '-0.02em' }}>우상향</span>
       </div>
 
       <div style={{ display: 'flex', gap: 6, flex: 1, justifyContent: 'center' }}>
@@ -40,6 +40,9 @@ export default memo(function Header({ tab, dark, onTab, onToggleTheme }) {
         </button>
         <button style={tabStyle(tab === 'history')} onClick={() => onTab('history')}>
           거래내역
+        </button>
+        <button style={tabStyle(tab === 'accounts')} onClick={() => onTab('accounts')}>
+          자산 목록
         </button>
       </div>
 

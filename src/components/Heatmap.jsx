@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { SleepingDog } from './SleepingDog'
 
-const SYNC_INTERVAL = 30
+const SYNC_INTERVAL = 15
 const MANUAL_COOLDOWN = 5
 
 // 수익률(%) → 색상
@@ -92,6 +92,12 @@ export default memo(function Heatmap({ holdings, onSync, syncError, onAdd }) {
   const [tip, setTip] = useState({ x: 0, y: 0 })
   const [countdown, setCountdown] = useState(SYNC_INTERVAL)
   const [cooldown, setCooldown] = useState(0)
+
+  // 탭 진입(마운트) 시 즉시 동기화
+  useEffect(() => {
+    onSync()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // 1s tick: 자동 동기화 카운트다운 + 수동 쿨다운 동시 처리
   useEffect(() => {
@@ -324,10 +330,11 @@ export default memo(function Heatmap({ holdings, onSync, syncError, onAdd }) {
                 {/* \d: 숫자 */}
                 {/* +: 1회 이상 반복 */}
                 {/* $: 끝 */}
-                {/^\d+$/.test(r.ticker) ? r.name : r.ticker}
+                {/* KRX ETF는 0131V0 같이 숫자 외 문자가 포함될 수 있어 currency로 판별 */}
+                {r.currency === 'KRW' ? (r.name.length > 10 ? r.name.slice(0, 6) + '…' : r.name) : r.ticker}
               </div>
               {med && <div style={{ fontSize: sFs, opacity: 0.92 }}>{r.price}</div>}
-              {med && (
+              {med && !r.isCash && (
                 <div style={{ fontSize: sFs, fontWeight: 600 }}>
                   {(r.ret >= 0 ? '+' : '') + r.ret.toFixed(2)}%
                 </div>
@@ -383,11 +390,17 @@ function Tooltip({ h, tip }) {
         <span style={{ fontWeight: 700, fontSize: 15 }}>{h.ticker}</span>
         <span style={{ fontSize: 12, color: 'var(--muted)' }}>{h.name}</span>
       </div>
-      <Row label="수익률" val={(up ? '+' : '') + h.ret.toFixed(2) + '%'} color={up ? 'var(--up)' : 'var(--down)'} />
-      <Row label="평균매수가" val={h.avg} />
-      <Row label="현재가" val={h.price} />
-      <Row label="수량" val={h.qty} />
-      <Row label="평가금액" val={h.valLabel} />
+      {h.isCash ? (
+        <Row label="현금 잔고" val={h.price} />
+      ) : (
+        <>
+          <Row label="수익률" val={(up ? '+' : '') + h.ret.toFixed(2) + '%'} color={up ? 'var(--up)' : 'var(--down)'} />
+          <Row label="평균매수가" val={h.avg} />
+          <Row label="현재가" val={h.price} />
+          <Row label="수량" val={h.qty} />
+          <Row label="평가금액" val={h.valLabel} />
+        </>
+      )}
     </div>
   )
 }
