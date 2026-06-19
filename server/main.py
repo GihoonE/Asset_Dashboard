@@ -364,6 +364,8 @@ def sync_prices(background_tasks: BackgroundTasks, conn: Conn):
         status = e.response.status_code
         if status == 401:
             raise HTTPException(status_code=401, detail="TOKEN_EXPIRED")
+        if status == 403:
+            raise HTTPException(status_code=403, detail="IP_NOT_ALLOWED: Toss 개발자 콘솔에서 현재 IP를 허용 목록에 추가해주세요.")
         if status == 429:
             raise HTTPException(status_code=429, detail="Toss API 요청 한도 초과.")
         raise HTTPException(status_code=502, detail=f"Toss 서버 오류 ({status})")

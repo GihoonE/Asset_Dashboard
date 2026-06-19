@@ -1,5 +1,16 @@
 import { useState, useEffect, useRef } from 'react'
 
+// 입력 중 콤마 표시용: raw 숫자 문자열 → 화면 표시값
+function fmtInput(raw, currency) {
+  if (!raw) return ''
+  const parts = raw.split('.')
+  const intPart = parseInt(parts[0] || '0', 10)
+  if (isNaN(intPart)) return raw
+  const locale = currency === 'KRW' ? 'ko-KR' : 'en-US'
+  const formatted = intPart.toLocaleString(locale)
+  return parts.length > 1 ? `${formatted}.${parts[1]}` : formatted
+}
+
 const inputStyle = {
   width: '100%',
   background: 'var(--bg)',
@@ -98,6 +109,13 @@ export default function AddTransactionModal({ onClose, onSave, initialForm, tran
   const maxQty = !isEditMode && form.side === 'SELL'
     ? (holdings.find((h) => h.ticker === form.ticker)?.qty ?? null)
     : null
+
+  const handlePriceChange = (val) => {
+    // 콤마 제거 후 숫자+소수점만 허용
+    const stripped = val.replace(/,/g, '')
+    if (stripped !== '' && !/^\d*\.?\d*$/.test(stripped)) return
+    set({ price: stripped })
+  }
 
   const handleQtyChange = (val) => {
     const num = parseFloat(val)
@@ -404,9 +422,10 @@ export default function AddTransactionModal({ onClose, onSave, initialForm, tran
               {form.currency === 'KRW' ? '₩' : '$'}
             </span>
             <input
-              type="number"
-              value={form.price}
-              onChange={(e) => set({ price: e.target.value })}
+              type="text"
+              inputMode="decimal"
+              value={fmtInput(form.price, form.currency)}
+              onChange={(e) => handlePriceChange(e.target.value)}
               placeholder="0"
               style={{ flex: 1, background: 'transparent', border: 'none', padding: '10px 0', color: 'var(--text)', fontSize: 14, outline: 'none' }}
             />

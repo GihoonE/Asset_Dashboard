@@ -11,14 +11,14 @@ function formatHolding(h) {
   const isKRW = h.currency === 'KRW'
   const price = isKRW
     ? `₩${Math.round(h.current_price).toLocaleString('ko-KR')}`
-    : `$${h.current_price.toFixed(2)}`
+    : `$${h.current_price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
   const avg = isKRW
     ? `₩${Math.round(h.avg_price).toLocaleString('ko-KR')}`
-    : `$${h.avg_price.toFixed(2)}`
+    : `$${h.avg_price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
   const valRaw = h.qty * h.current_price
   const valLabel = isKRW
     ? `₩${Math.round(valRaw).toLocaleString('ko-KR')}`
-    : `$${valRaw.toFixed(2)}`
+    : `$${valRaw.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
   return { ...h, price, avg, qty: `${h.qty}주`, valLabel }
 }
 
