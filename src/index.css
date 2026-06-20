@@ -69,3 +69,7 @@ input[type=number] { -moz-appearance: textfield; }
 @keyframes sp-tail{0%,100%{transform:rotate(0deg);}55%{transform:rotate(6.5deg);}}
 @keyframes sp-zzz{0%{opacity:0;transform:translateY(4px) scale(.7);}25%{opacity:1;}100%{opacity:0;transform:translateY(-42px) scale(1.25);}}
 @keyframes sp-shadow{0%,100%{transform:scaleX(1);opacity:.45;}50%{transform:scaleX(.82);opacity:.28;}}
+
+/* 증권 계좌 추가 카드 — 돈 떨어지는 애니메이션 */
+@keyframes dm-fall{0%{transform:translateY(-48px) rotate(0deg);opacity:0;}10%{opacity:1;}88%{opacity:1;}100%{transform:translateY(360px) rotate(var(--dm-rot,360deg));opacity:0;}}
+@keyframes dm-bob{0%,100%{transform:translateY(0) rotate(-1.5deg);}50%{transform:translateY(-7px) rotate(1.5deg);}}

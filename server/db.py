@@ -72,9 +72,14 @@ def init_db() -> None:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS accounts (
                 id   INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE
+                name TEXT NOT NULL UNIQUE,
+                sort_order INTEGER NOT NULL DEFAULT 0
             )
         """)
+        try:
+            conn.execute("ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        except Exception:
+            pass
 
         # 계좌 입출금 내역
         conn.execute("""
@@ -122,6 +127,67 @@ def init_db() -> None:
         # 기존 행 백필: exchange는 flow보다 1초 늦은 것으로 처리 (같은 날짜 충돌 방지)
         conn.execute("UPDATE account_flows SET created_at = date || ' 00:00:00' WHERE created_at IS NULL")
         conn.execute("UPDATE account_exchanges SET created_at = date || ' 00:00:01' WHERE created_at IS NULL")
+
+        # 가계부 자산 계좌 (현금, 예적금)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS budget_accounts (
+                id   INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL CHECK(type IN ('CASH', 'SAVINGS')),
+                maturity_date TEXT,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+
+        # 기존 DB 호환: 예적금 만기일 컬럼 추가
+        try:
+            conn.execute("ALTER TABLE budget_accounts ADD COLUMN maturity_date TEXT")
+        except Exception:
+            pass  # 이미 존재하는 경우 무시
+        try:
+            conn.execute("ALTER TABLE budget_accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        except Exception:
+            pass
+
+        # 가계부 지출·수입 내역
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS budget_entries (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                date        TEXT NOT NULL,
+                type        TEXT NOT NULL CHECK(type IN ('INCOME', 'EXPENSE')),
+                amount      REAL NOT NULL,
+                category    TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                created_at  TEXT
+            )
+        """)
+
+        # 가계부 입출금 내역
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS budget_flows (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES budget_accounts(id),
+                type       TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAW')),
+                amount     REAL NOT NULL,
+                date       TEXT NOT NULL,
+                memo       TEXT NOT NULL DEFAULT '',
+                created_at TEXT
+            )
+        """)
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS asset_transfers (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                from_kind        TEXT NOT NULL CHECK(from_kind IN ('INVEST', 'BUDGET')),
+                from_account_id  INTEGER NOT NULL,
+                to_kind          TEXT NOT NULL CHECK(to_kind IN ('INVEST', 'BUDGET')),
+                to_account_id    INTEGER NOT NULL,
+                amount           REAL NOT NULL CHECK(amount > 0),
+                date             TEXT NOT NULL,
+                memo             TEXT NOT NULL DEFAULT '',
+                created_at       TEXT
+            )
+        """)
 
         # 기본 환율
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('usd_krw_rate', '1334')")

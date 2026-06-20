@@ -6,6 +6,10 @@ import HoldingsTable from './components/HoldingsTable'
 import TransactionTable from './components/TransactionTable'
 import AddTransactionModal from './components/AddTransactionModal'
 import Accounts from './components/Accounts'
+import AssetStatus from './components/budget/AssetStatus'
+import Expenses from './components/budget/Expenses'
+import Trends from './components/budget/Trends'
+import RealizedProfits from './components/RealizedProfits'
 
 function formatHolding(h) {
   const isKRW = h.currency === 'KRW'
@@ -34,8 +38,14 @@ function formatTransaction(tx) {
 }
 
 export default function App() {
-  const [dark, setDark] = useState(true)
+  const [dark, setDark] = useState(false)
+  const [section, setSection] = useState('invest')
   const [tab, setTab] = useState('portfolio')
+
+  const handleSection = useCallback((s) => {
+    setSection(s)
+    setTab(s === 'invest' ? 'portfolio' : 'assets')
+  }, [])
   const [filter, setFilter] = useState('전체')
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -48,6 +58,7 @@ export default function App() {
   const [transactions, setTransactions] = useState([])
   const [syncError, setSyncError] = useState(null)
   const [cash, setCash] = useState({ KRW: 0, USD: 0 })
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   // Heatmap용 포맷 변환 — 주식 보유분 + 현금 포지션 병합
   const holdings = useMemo(() => {
@@ -188,7 +199,7 @@ export default function App() {
         fontVariantNumeric: 'tabular-nums',
       }}
     >
-      <Header tab={tab} dark={dark} onTab={setTab} onToggleTheme={toggleTheme} />
+      <Header section={section} tab={tab} dark={dark} onSection={handleSection} onTab={setTab} onToggleTheme={toggleTheme} onOpenSettings={() => setSettingsOpen(true)} />
 
       {tab === 'portfolio' && (
         <div
@@ -223,6 +234,8 @@ export default function App() {
         />
       )}
 
+      {tab === 'realized' && <RealizedProfits />}
+
       {modalOpen && (
         <AddTransactionModal
           onClose={closeModal}
@@ -235,9 +248,72 @@ export default function App() {
 
       {tab === 'accounts' && <Accounts />}
 
+      {tab === 'assets' && <AssetStatus />}
+      {tab === 'expenses' && <Expenses />}
+      {tab === 'trends' && <Trends />}
+
       {memoText != null && <MemoModal text={memoText} onClose={() => setMemoText(null)} />}
+      {settingsOpen && <TossSettingsModal onClose={() => setSettingsOpen(false)} />}
     </div>
   )
+}
+
+function TossSettingsModal({ onClose }) {
+  const [apiKey, setApiKey] = useState('')
+  const [secretKey, setSecretKey] = useState('')
+  const [expirationDate, setExpirationDate] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetch('/api/toss-settings')
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((data) => setExpirationDate((data.expiration_date || '').replace(/^(\d{4}-\d{2}-\d{2})-(\d{2}:\d{2})$/, '$1T$2')))
+      .catch(() => setError('설정 정보를 불러오지 못했습니다.'))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const save = async (e) => {
+    e.preventDefault()
+    setSaving(true); setError('')
+    try {
+      const res = await fetch('/api/toss-settings', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey, secret_key: secretKey, expiration_date: expirationDate }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.detail || '설정 저장에 실패했습니다.')
+      onClose()
+    } catch (err) { setError(err.message) }
+    finally { setSaving(false) }
+  }
+
+  const inputStyle = { width: '100%', height: 40, padding: '0 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 14, outline: 'none' }
+  const expirationLabel = expirationDate
+    ? (() => {
+        const match = expirationDate.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/)
+        return match ? `${match[1]}년 ${match[2]}월 ${match[3]}일${match[4] ? ` ${match[4]}시 ${match[5]}분` : ''}까지 유효 (한국시간 기준)` : '만료일을 입력해주세요. (한국시간 기준)'
+      })()
+    : '만료일을 입력해주세요. (한국시간 기준)'
+  return <div onMouseDown={onClose} style={{ position: 'fixed', inset: 0, zIndex: 70, display: 'grid', placeItems: 'center', padding: 16, background: 'rgba(0,0,0,.62)' }}>
+    <form onSubmit={save} onMouseDown={(e) => e.stopPropagation()} style={{ width: 440, maxWidth: '100%', padding: 24, borderRadius: 16, border: '1px solid var(--border)', background: 'var(--panel2)', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <div style={{ fontWeight: 700, fontSize: 17 }}>Toss API 설정</div>
+        <button type="button" onClick={onClose} aria-label="닫기" style={{ border: 0, background: 'transparent', color: 'var(--muted)', cursor: 'pointer', fontSize: 22 }}>×</button>
+      </div>
+      <p style={{ margin: '0 0 20px', color: 'var(--muted)', fontSize: 12, lineHeight: 1.5 }}>기존 API 키는 표시하지 않습니다. 저장을 눌러야만 입력한 값이 적용됩니다.</p>
+      <label style={{ display: 'block', marginBottom: 14, fontSize: 13, fontWeight: 600 }}>API Key<input value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" autoComplete="off" placeholder="새 API Key 입력" style={{ ...inputStyle, marginTop: 7 }} /></label>
+      <label style={{ display: 'block', marginBottom: 14, fontSize: 13, fontWeight: 600 }}>Secrete Key<input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} type="password" autoComplete="off" placeholder="새 Secrete Key 입력" style={{ ...inputStyle, marginTop: 7 }} /></label>
+      <label style={{ display: 'block', marginBottom: 5, fontSize: 13, fontWeight: 600 }}>Toss Expiration Date<input value={expirationDate} onChange={(e) => setExpirationDate(e.target.value)} type="datetime-local" disabled={loading} style={{ ...inputStyle, marginTop: 7, colorScheme: 'dark' }} /></label>
+      <div style={{ minHeight: 18, color: 'var(--muted)', fontSize: 12 }}>{expirationLabel}</div>
+      {error && <div style={{ marginTop: 12, color: 'var(--down)', fontSize: 13 }}>{error}</div>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
+        <button type="button" onClick={onClose} style={{ padding: '9px 15px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', cursor: 'pointer', fontWeight: 600 }}>취소</button>
+        <button type="submit" disabled={saving || loading} style={{ padding: '9px 15px', borderRadius: 8, border: 0, background: 'var(--accent)', color: '#fff', cursor: saving || loading ? 'wait' : 'pointer', fontWeight: 700 }}>{saving ? '저장 중...' : '업데이트'}</button>
+      </div>
+    </form>
+  </div>
 }
 
 function MemoModal({ text, onClose }) {

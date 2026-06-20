@@ -11,6 +11,7 @@ const inputStyle = {
   outline: 'none',
 }
 const labelStyle = { fontSize: 12, color: 'var(--muted)', marginBottom: 7, display: 'block' }
+const comma = (value) => value === '' ? '' : value.replace(/,/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
 export default function AccountFlowModal({ accountId, accountName, type, onClose, onSave, flowId, initialData, zIndex = 60 }) {
   const isEditMode = !!flowId
@@ -97,9 +98,9 @@ export default function AccountFlowModal({ accountId, accountName, type, onClose
                 {form.currency === 'KRW' ? '₩' : '$'}
               </span>
               <input
-                type="number"
-                value={form.amount}
-                onChange={(e) => set({ amount: e.target.value })}
+                inputMode="decimal"
+                value={comma(form.amount)}
+                onChange={(e) => set({ amount: e.target.value.replace(/,/g, '') })}
                 placeholder="0"
                 style={{ flex: 1, background: 'transparent', border: 'none', padding: '10px 0', color: 'var(--text)', fontSize: 14, outline: 'none' }}
               />

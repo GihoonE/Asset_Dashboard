@@ -3,6 +3,9 @@ node_modules/
 
 # database
 server/stockport.db
+server/stockport.db-*
+*.db-wal
+*.db-shm
 
 # python
 venv/
@@ -16,6 +19,7 @@ dist/
 .env
 .env.local
 .env.*.local
+.env.tmp
 
 # editor
 .vscode/
@@ -24,4 +28,9 @@ dist/
 # os
 .DS_Store
 CLAUDE.md
+
+# local visual verification
+verify_asset.mjs
+playwright-report/
+test-results/
 dev/

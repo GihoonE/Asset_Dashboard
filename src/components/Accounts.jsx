@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import AccountFlowModal from './AccountFlowModal'
 import AccountExchangeModal from './AccountExchangeModal'
+import dogMony from '../assets/dog-mony.png'
 
 const fmtKRW = (n) => `₩${Math.round(n).toLocaleString('ko-KR')}`
 const fmtUSD = (n) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -17,6 +18,10 @@ export default function Accounts() {
   const [newName, setNewName] = useState('')
   const [addError, setAddError] = useState('')
   const [addSaving, setAddSaving] = useState(false)
+  const [draggingId, setDraggingId] = useState(null)
+  const [dropTarget, setDropTarget] = useState(null)
+  const cardRefs = useRef(new Map())
+  const previousPositions = useRef(new Map())
 
   const loadAccounts = useCallback(() => {
     fetch('/api/accounts')
@@ -26,6 +31,48 @@ export default function Accounts() {
   }, [])
 
   useEffect(() => { loadAccounts() }, [loadAccounts])
+
+  useLayoutEffect(() => {
+    const nextPositions = new Map()
+    cardRefs.current.forEach((node, id) => {
+      const rect = node.getBoundingClientRect()
+      nextPositions.set(id, rect)
+      const previous = previousPositions.current.get(id)
+      if (!previous) return
+      const dx = previous.left - rect.left
+      const dy = previous.top - rect.top
+      if (!dx && !dy) return
+      node.style.transition = 'none'
+      node.style.transform = `translate(${dx}px, ${dy}px)`
+      requestAnimationFrame(() => { node.style.transition = 'transform 180ms cubic-bezier(.2,.8,.2,1)'; node.style.transform = '' })
+    })
+    previousPositions.current = nextPositions
+  }, [accounts])
+
+  const reorder = async (targetId, position = 'before') => {
+    if (!draggingId || draggingId === targetId) return
+    const dragged = accounts.find((account) => account.id === draggingId)
+    const remaining = accounts.filter((account) => account.id !== draggingId)
+    const targetIndex = remaining.findIndex((account) => account.id === targetId)
+    const next = [...remaining]
+    next.splice(targetIndex + (position === 'after' ? 1 : 0), 0, dragged)
+    setAccounts(next)
+    setDraggingId(null); setDropTarget(null)
+    await fetch('/api/account-orders', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: next.map((account) => account.id) }) })
+    loadAccounts()
+  }
+
+  const dragProps = (id) => ({
+    draggable: true,
+    onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; setDraggingId(id) },
+    onDragOver: (e) => {
+      e.preventDefault()
+      const rect = e.currentTarget.getBoundingClientRect()
+      setDropTarget({ id, position: e.clientY < rect.top + rect.height / 2 ? 'before' : 'after' })
+    },
+    onDrop: () => reorder(id, dropTarget?.position),
+    onDragEnd: () => { setDraggingId(null); setDropTarget(null) },
+  })
 
   const handleAddAccount = async () => {
     if (!newName.trim()) { setAddError('증권사 이름을 입력해주세요.'); return }
@@ -78,10 +125,15 @@ export default function Accounts() {
         gridTemplateColumns: 'repeat(3, 1fr)',
         gap: 16,
         alignContent: 'start',
+        gridAutoRows: 330,
       }}>
         {accounts.map((acc) => (
-          <AccountCard
+          <div
             key={acc.id}
+            ref={(node) => node ? cardRefs.current.set(acc.id, node) : cardRefs.current.delete(acc.id)}
+            {...dragProps(acc.id)}
+            style={{ cursor: 'grab', height: '100%', opacity: draggingId === acc.id ? .42 : 1, borderTop: dropTarget?.id === acc.id && dropTarget?.position === 'before' ? '2px dashed var(--accent)' : '2px solid transparent', borderBottom: dropTarget?.id === acc.id && dropTarget?.position === 'after' ? '2px dashed var(--accent)' : '2px solid transparent', paddingTop: dropTarget?.id === acc.id && dropTarget?.position === 'before' ? 8 : 0, paddingBottom: dropTarget?.id === acc.id && dropTarget?.position === 'after' ? 8 : 0 }}
+          ><AccountCard
             acc={acc}
             onClick={() => setHistoryModal({ id: acc.id, name: acc.name })}
             onDeposit={() => setFlowModal({ id: acc.id, name: acc.name, type: 'DEPOSIT' })}
@@ -92,7 +144,7 @@ export default function Accounts() {
                 .then(() => loadAccounts())
                 .catch(console.error)
             }}
-          />
+          /></div>
         ))}
 
         {/* 계좌 추가 */}
@@ -142,19 +194,7 @@ export default function Accounts() {
             </div>
           </div>
         ) : (
-          <button
-            onClick={() => setAddingNew(true)}
-            style={{
-              background: 'transparent', border: '2px dashed var(--border)',
-              borderRadius: 14, padding: 22, cursor: 'pointer',
-              color: 'var(--muted)', fontSize: 13, fontWeight: 600,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              gap: 8, minHeight: 200,
-            }}
-          >
-            <span style={{ fontSize: 24, lineHeight: 1, fontWeight: 300 }}>+</span>
-            계좌 추가
-          </button>
+          <AddAccountCard onClick={() => setAddingNew(true)} />
         )}
       </div>
 
@@ -202,15 +242,93 @@ export default function Accounts() {
   )
 }
 
+function AddAccountCard({ onClick }) {
+  // 떨어지는 지폐 — 위치/속도/크기/회전 랜덤 (마운트 시 1회 고정)
+  const bills = useMemo(
+    () => Array.from({ length: 11 }, (_, i) => {
+      const rand = (n) => Math.random() * n
+      return {
+        left: 4 + rand(88),
+        delay: rand(3.4),
+        dur: 2.8 + rand(1.8),
+        size: 15 + rand(15),
+        rot: (Math.random() < 0.5 ? 1 : -1) * (300 + rand(180)),
+        char: i % 4 === 0 ? '💰' : '💵',
+      }
+    }),
+    []
+  )
+
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        position: 'relative', height: '100%', overflow: 'hidden',
+        borderRadius: 14, border: '2px dashed var(--border)',
+        background: 'radial-gradient(120% 80% at 50% 20%, rgba(0,192,135,.10), transparent 62%), var(--panel)',
+        cursor: 'pointer', display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center', gap: 14,
+        transition: 'border-color .15s',
+      }}
+      onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--up)')}
+      onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
+    >
+      {/* 떨어지는 돈 */}
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
+        {bills.map((b, i) => (
+          <span
+            key={i}
+            style={{
+              position: 'absolute', top: 0, left: `${b.left}%`,
+              fontSize: b.size,
+              '--dm-rot': `${b.rot}deg`,
+              animation: `dm-fall ${b.dur}s linear ${b.delay}s infinite backwards`,
+              filter: 'drop-shadow(0 2px 3px rgba(0,0,0,.35))',
+            }}
+          >
+            {b.char}
+          </span>
+        ))}
+      </div>
+
+      {/* 강아지 */}
+      <img
+        src={dogMony}
+        alt=""
+        style={{
+          position: 'relative', zIndex: 1,
+          width: 160, height: 160, objectFit: 'contain',
+          animation: 'dm-bob 3.2s ease-in-out infinite',
+          filter: 'drop-shadow(0 8px 18px rgba(0,0,0,.45))',
+        }}
+      />
+
+      {/* 안내 + CTA */}
+      <div style={{ position: 'relative', zIndex: 1, fontSize: 13, fontWeight: 600, color: 'var(--muted)' }}>
+        아래 증권 자산을 추가하세요
+      </div>
+      <button
+        onClick={(e) => { e.stopPropagation(); onClick() }}
+        style={{
+          position: 'relative', zIndex: 1,
+          display: 'inline-flex', alignItems: 'center', gap: 7,
+          padding: '10px 22px', borderRadius: 10, border: 'none',
+          background: 'var(--up)', color: '#062e22',
+          fontSize: 14, fontWeight: 800, cursor: 'pointer',
+          boxShadow: '0 6px 18px rgba(0,192,135,.32)',
+        }}
+      >
+        <span style={{ fontSize: 18, lineHeight: 1, fontWeight: 400 }}>+</span>
+        계좌 추가
+      </button>
+    </div>
+  )
+}
+
 function AccountCard({ acc, onClick, onDeposit, onWithdraw, onDelete }) {
   const profit = acc.total_krw - acc.net_deposited_krw
   const profitPct = acc.net_deposited_krw !== 0 ? (profit / acc.net_deposited_krw) * 100 : 0
   const profitColor = profit === 0 ? 'var(--muted)' : profit > 0 ? 'var(--up)' : 'var(--down)'
-
-  // 원화·달러 둘 다 있을 때만 breakdown 표시
-  const hasKrw = acc.krw_total !== 0 || acc.krw_net_deposited !== 0
-  const hasUsd = acc.usd_total !== 0 || acc.usd_net_deposited !== 0
-  const showBreakdown = hasKrw && hasUsd
 
   const stopAndCall = (fn) => (e) => { e.stopPropagation(); fn() }
 
@@ -222,6 +340,7 @@ function AccountCard({ acc, onClick, onDeposit, onWithdraw, onDelete }) {
         border: '1px solid var(--border)',
         borderRadius: 14,
         padding: 22,
+        height: '100%',
         display: 'flex',
         flexDirection: 'column',
         cursor: 'pointer',
@@ -244,18 +363,15 @@ function AccountCard({ acc, onClick, onDeposit, onWithdraw, onDelete }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20, flex: 1 }}>
         {/* 총 자산 (원화환산) + breakdown */}
         <Row label="총 자산" value={fmtKRW(acc.total_krw)} />
-        {showBreakdown && (
-          <div style={{ paddingLeft: 10, display: 'flex', flexDirection: 'column', gap: 5, marginTop: -4 }}>
-            <SubRow label="원화" value={fmtKRW(acc.krw_total)} />
-            <SubRow
-              label="달러"
-              value={`${fmtUSD(acc.usd_total)}`}
-              sub={`≈${fmtKRW(acc.usd_total_krw)}`}
-            />
-          </div>
-        )}
+        <div style={{ paddingLeft: 10, display: 'flex', flexDirection: 'column', gap: 5, marginTop: -4 }}>
+          <SubRow label="원화" value={fmtKRW(acc.krw_total)} />
+          <SubRow
+            label="달러"
+            value={`${fmtUSD(acc.usd_total)}`}
+            sub={`≈${fmtKRW(acc.usd_total_krw)}`}
+          />
+        </div>
 
-        <Row label="실현 금액" value={fmtKRW(acc.realized_krw)} />
         <Row label="순 입금액" value={fmtKRW(acc.net_deposited_krw)} />
         <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
         <Row
