@@ -8,9 +8,10 @@ Bloomberg/Finviz 스타일의 개인 주식 포트폴리오 트래커. 국내주
 
 ## 왜 만들었나
 
-증권사 앱은 단일 계좌만 정확히 보여주고, 타 증권사의 경우 2 영업일의 딜레이가 발생한다. 또한 특정 어플리케이션의 경우 수익률과 평단가 계산이 정확하지 않는다. 반면 스프레드시트는 현재가를 수동으로 넣어야 한고 실시간 연동이 어렵다는 단점이 있다. 국내/미국 주식을 한 화면에서 보는 동시에 실시간 환율을 반영하여 원화 기준으로 통합하고, 내가 굴리는 모든 증권사의 자산을 한 눈에 히트맵과 통계를 통해 비중을 직관적으로 파악하고 싶어서 직접 만들었다.
+가계부를 엑셀이나 여러 앱에 나누어 기록하다 보면 현금 같은 자산군을 새로 추가할 때마다 수식을 고치거나, 서비스가 정해 둔 자산군 설정 안에서만 관리해야 하는 답답함이 생긴다. 증권사 앱은 단일 계좌만 정확히 보여주고 타 증권사 자산에는 2영업일가량의 지연이 생길 수 있으며, 일부 앱은 수익률과 평균단가 계산도 기대만큼 정확하지 않다. 반면 스프레드시트는 현재가를 직접 입력해야 해 실시간 연동이 어렵다. 가계부와 투자 자산을 한곳에서 관리하면서 국내·미국 주식의 실시간 시세와 환율을 반영하고, 모든 증권사 자산의 비중을 히트맵과 통계로 직관적으로 파악하고 싶어 직접 만들었다.
 
 - 외부 SaaS 없이 로컬에서 완전히 자기 자신의 데이터를 소유
+- 현금·예적금 등 자산군을 직접 구성하고, 수입·지출·입출금 내역을 가계부로 통합 관리
 - Toss Open API로 국내/미국 현재가 + 환율 자동 갱신
 - 매수/매도 거래를 기록하면 평균단가와 보유 수량을 자동 계산
 
@@ -65,6 +66,7 @@ cd stock-port
 # .env
 API_KEY=your_toss_client_id
 SECRETE_KEY=your_toss_client_secret
+TOSS_EXPIRATION_DATE="YYYY-MM-DD HH:MM"
 ```
 
 > Toss Open API 키는 [토스증권 개발자 포털](https://openapi.tossinvest.com)에서 발급받을 수 있습니다.
@@ -88,68 +90,6 @@ npm run server
 # 터미널 2 — 프론트 개발 서버 (http://localhost:5173)
 npm run dev
 ```
-
----
-
-## API 엔드포인트
-
-| 메서드 | 경로 | 동작 |
-|--------|------|------|
-| GET | `/api/holdings` | 보유 종목 전체 조회 (ret, valKRW 계산 포함) |
-| POST | `/api/holdings` | 종목 추가/수정 (upsert) |
-| PATCH | `/api/holdings/:ticker/price` | 현재가 수동 업데이트 |
-| GET | `/api/transactions` | 거래내역 전체 조회 (날짜 내림차순) |
-| POST | `/api/transactions` | 거래 추가 (holdings 자동 반영) |
-| POST | `/api/sync` | Toss API로 전 종목 현재가 + 환율 갱신 |
-| GET | `/api/ticker-master/search` | 종목 검색 (`?q=삼성`) |
-| GET | `/api/settings/:key` | 설정값 조회 |
-| PUT | `/api/settings/:key` | 설정값 저장 |
-
----
-
-## DB 스키마
-
-```sql
--- 보유 종목
-CREATE TABLE holdings (
-  ticker        TEXT PRIMARY KEY,
-  name          TEXT NOT NULL,
-  currency      TEXT NOT NULL CHECK(currency IN ('KRW', 'USD')),
-  avg_price     REAL NOT NULL,
-  qty           REAL NOT NULL,
-  current_price REAL NOT NULL DEFAULT 0
-);
-
--- 거래 내역
-CREATE TABLE transactions (
-  id       INTEGER PRIMARY KEY AUTOINCREMENT,
-  date     TEXT NOT NULL,          -- YYYY-MM-DD
-  ticker   TEXT NOT NULL,
-  name     TEXT NOT NULL,
-  side     TEXT NOT NULL CHECK(side IN ('BUY', 'SELL')),
-  qty      REAL NOT NULL,
-  price    REAL NOT NULL,
-  currency TEXT NOT NULL CHECK(currency IN ('KRW', 'USD')),
-  total    REAL NOT NULL,
-  memo     TEXT NOT NULL DEFAULT ''
-);
-
--- 종목 마스터 (자동 로드)
-CREATE TABLE ticker_master (
-  ticker   TEXT PRIMARY KEY,
-  name     TEXT NOT NULL,
-  market   TEXT NOT NULL,
-  currency TEXT NOT NULL
-);
-
--- 앱 설정 (key-value)
-CREATE TABLE settings (
-  key   TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-```
-
-`ret`(수익률)과 `valKRW`(원화 환산 평가금액)은 저장하지 않고 API 응답 시 실시간 계산합니다.
 
 ---
 

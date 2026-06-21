@@ -151,10 +151,12 @@ export default function Expenses() {
             display: 'grid',
             gridTemplateColumns: 'repeat(7, 1fr)',
             gridTemplateRows: `repeat(${numRows}, 1fr)`,
-            gap: 2,
+            gap: 0,
+            borderTop: '1px dashed var(--border)',
+            borderLeft: '1px dashed var(--border)',
           }}>
             {calCells.map((day, i) => {
-              if (!day) return <div key={i} />
+              if (!day) return <div key={i} style={{ borderRight: '1px dashed var(--border)', borderBottom: '1px dashed var(--border)' }} />
 
               const ds         = toDateStr(year, month, day)
               const data       = dayMap[ds]
@@ -174,6 +176,8 @@ export default function Expenses() {
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: 2,
+                    borderRight: '1px dashed var(--border)',
+                    borderBottom: '1px dashed var(--border)',
                     borderRadius: 10,
                     background: isSelected ? 'var(--panel)' : 'transparent',
                     boxShadow: isSelected ? '0 2px 14px rgba(0,0,0,0.32)' : 'none',
